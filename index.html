@@ -213,6 +213,66 @@
   .ctrl-btn.nav { opacity: 0.85; }
   .ctrl-btn[disabled] { opacity: 0.25; pointer-events: none; }
 
+  .vr-panel {
+    position: absolute; left: 50%; bottom: 112px; transform: translateX(-50%);
+    z-index: 6; display: none; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center;
+    width: min(340px, calc(100% - 28px)); padding: 6px 10px; border-radius: 22px;
+    background: rgba(0,0,0,0.6); color: #fff; font-size: 12px; font-weight: 600;
+    transition: opacity 0.35s ease;
+  }
+  #viewer.vr .vr-panel { display: flex; }
+  #viewer.controls-hidden .vr-panel { opacity: 0; pointer-events: none; }
+  .vr-panel input { flex: 1; min-width: 0; accent-color: #fd1d1d; }
+  .vr-panel button {
+    width: 32px; height: 32px; flex: 0 0 auto; border: none; border-radius: 50%;
+    background: rgba(255,255,255,0.15); color: #fff; font-size: 20px; cursor: pointer;
+  }
+  #vrSepVal { width: 34px; text-align: right; }
+
+  .vr-ctl { display: flex; gap: 6px; width: 100%; }
+  .vr-panel .vr-ctl button {
+    flex: 1; width: auto; border-radius: 16px; font-size: 12px; font-weight: 600;
+  }
+  .vr-panel .vr-ctl button.on { background: linear-gradient(135deg, #833ab4, #fd1d1d); }
+
+  .gaze-eye {
+    position: absolute; top: 0; bottom: 0; width: 50%; overflow: hidden;
+    z-index: 4; pointer-events: none; display: none;
+  }
+  .gaze-eye.show { display: block; }
+  .gaze-menu { position: absolute; top: 50%; width: 0; height: 0; color: #fff; }
+  .gz-bg {
+    position: absolute; left: -175px; top: -145px; width: 350px; height: 300px;
+    border-radius: 28px; background: rgba(34,35,52,0.72);
+  }
+  .gz {
+    position: absolute; width: 48px; height: 48px; margin: -24px; border-radius: 50%;
+    background: rgba(20,20,32,0.75); display: flex; align-items: center; justify-content: center;
+    font-size: 13px; font-weight: 700; border: 2px solid transparent;
+  }
+  .gz svg { width: 25px; height: 25px; fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .gz.hot { border-color: #fff; background: rgba(131,58,180,0.75); }
+  .gz-bar { position: absolute; left: -110px; top: -18px; width: 220px; height: 36px; }
+  .gz-bar::before {
+    content: ''; position: absolute; left: 0; right: 0; top: 17px; height: 3px;
+    background: rgba(255,255,255,0.35); border-radius: 2px;
+  }
+  .gz-knob {
+    position: absolute; top: 18px; width: 18px; height: 18px; margin: -9px;
+    background: #fff; border-radius: 50%;
+  }
+  .gz-time { position: absolute; top: -8px; width: 44px; text-align: center; font-size: 11px; }
+  .gz-page { display: none; }
+  .gz-page.show { display: block; }
+  .gz-cursor { position: absolute; width: 0; height: 0; z-index: 2; }
+  .gz-cursor svg { position: absolute; left: -3px; top: -2px; width: 26px; height: 26px; }
+  .gz-ring {
+    position: absolute; left: -22px; top: -22px; width: 44px; height: 44px; border-radius: 50%;
+    background: conic-gradient(#fd1d1d calc(var(--p, 0) * 1turn), transparent 0);
+    -webkit-mask: radial-gradient(transparent 17px, #000 18px);
+    mask: radial-gradient(transparent 17px, #000 18px);
+  }
+
   :fullscreen { background: #000; }
 </style>
 </head>
@@ -245,6 +305,7 @@
   <div class="top-nav">
     <div class="nav-title" id="videoTitle">VR Player</div>
     <div class="nav-icons">
+      <div class="nav-icon" id="vrToggle" title="VR glasses view">🥽</div>
       <div class="nav-icon" id="projToggle" title="Sphere / Tiny world">🌐</div>
       <div class="nav-icon" id="modeToggle" title="Motion sensor on/off">🧭</div>
       <div class="nav-icon" id="touchToggle" title="Finger drag on/off">👆</div>
@@ -268,6 +329,22 @@
       <button class="picker-btn" id="gyroEnableBtn" style="width:220px;">Enable Motion Control</button>
     </div>
   </div>
+
+  <div class="vr-panel" id="vrPanel">
+    <span>Lenses</span>
+    <button id="vrSepMinus">&minus;</button>
+    <input type="range" id="vrSep" min="25" max="75" step="0.5" value="50">
+    <button id="vrSepPlus">+</button>
+    <span id="vrSepVal"></span>
+    <div class="vr-ctl" id="vrCtl">
+      <button data-ctl="touch">👆 Touch</button>
+      <button data-ctl="head">👀 Head</button>
+      <button data-ctl="both">Both</button>
+    </div>
+  </div>
+
+  <div class="gaze-eye" style="left:0"></div>
+  <div class="gaze-eye" style="left:50%"></div>
 
   <div class="bottom-controls">
     <div class="progress-bar" id="progressBar">
@@ -708,13 +785,9 @@ function updateDiag() {
   d.classList.toggle('show', msg.charAt(0) === '\u26a0' || Date.now() < diagUntil);
 }
 
-function drawPlanet() {
-  uploadVideoFrame();
-  gl.viewport(0, 0, canvas.width, canvas.height);
-  gl.clearColor(0, 0, 0, 1);
-  gl.clear(gl.COLOR_BUFFER_BIT);
+function drawPlanet(aspect) {
   gl.useProgram(planetProg);
-  gl.uniform1f(planetLoc.aspect, canvas.width / canvas.height);
+  gl.uniform1f(planetLoc.aspect, aspect);
   gl.uniform1f(planetLoc.zoom, 1.16 * fov / 90);
   gl.uniform1f(planetLoc.yaw, lon * DEG2RAD);
   gl.uniform1f(planetLoc.tilt, (90 - planetTilt) * DEG2RAD);
@@ -756,8 +829,36 @@ function resizeCanvas() {
 function animate() {
   requestAnimationFrame(animate);
   if (!gl) return;
+  updateGaze();
 
-  if (projectionMode === 'planet') { drawPlanet(); return; }
+  uploadVideoFrame();
+
+  const W = canvas.width, H = canvas.height;
+  gl.disable(gl.SCISSOR_TEST);
+  gl.clearColor(0, 0, 0, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+
+  if (!vrMode) {
+    gl.viewport(0, 0, W, H);
+    drawScene(W / H);
+    return;
+  }
+
+  // two eyes: each clipped to its own half, its centre moved by the lens distance
+  const half = Math.floor(W / 2);
+  const sep = W * vrSep / 100;
+  gl.enable(gl.SCISSOR_TEST);
+  for (let eye = 0; eye < 2; eye++) {
+    const centre = W / 2 + (eye ? 1 : -1) * sep / 2;
+    gl.scissor(eye * half, 0, half, H);
+    gl.viewport(Math.round(centre - half / 2), 0, half, H);
+    drawScene(half / H);
+  }
+  gl.disable(gl.SCISSOR_TEST);
+}
+
+function drawScene(aspect) {
+  if (projectionMode === 'planet') { drawPlanet(aspect); return; }
 
   let view;
   if (lookMode === 'touch') {
@@ -775,15 +876,8 @@ function animate() {
     view = mat4Transpose(quatToMat4(qFinal));
   }
 
-  const aspect = canvas.width / canvas.height;
   const proj = mat4Perspective(fov * DEG2RAD, aspect, 1, 1100);
   const viewProj = mat4Multiply(proj, view);
-
-  uploadVideoFrame();
-
-  gl.viewport(0, 0, canvas.width, canvas.height);
-  gl.clearColor(0, 0, 0, 1);
-  gl.clear(gl.COLOR_BUFFER_BIT);
 
   gl.useProgram(program);
   gl.uniformMatrix4fv(uViewProjLoc, false, viewProj);
@@ -943,7 +1037,7 @@ function onPointerDown(e) {
 
   hiddenScrubActive = false;
   clearTimeout(longPressTimer);
-  if (zoneForX(e.clientX) === 'center') {
+  if (!headOnly() && zoneForX(e.clientX) === 'center') {
     longPressTimer = setTimeout(() => {
       if (dragging && !pointerMoved && !pinching) {
         hiddenScrubActive = true;
@@ -969,7 +1063,7 @@ function onPointerMove(e) {
   }
   // Same rule in every mode: the picture follows your finger.
   // Speed scales with zoom, so zoomed-in dragging is slower and precise.
-  if (touchOn) {
+  if (touchOn && !headOnly()) {
     const planet = projectionMode === 'planet';
     const k = planet ? dragSensPlanet() : dragSensSphere();
     if (lookMode === 'gyro') {
@@ -1015,6 +1109,11 @@ function onPointerUp(e) {
   // Reel-style swipe: vertical flick from the extreme edges switches videos
   const w = window.innerWidth;
   const startedInEdgeZone = dragStartX < w * EDGE_ZONE || dragStartX > w * (1 - EDGE_ZONE);
+
+  if (headOnly()) {
+    if (!pointerMoved && elapsed < TAP_MAX_TIME) toggleControls();
+    return;
+  }
 
   if (startedInEdgeZone && absDy > SWIPE_DIST && absDy > absDx * 1.4 && elapsed < SWIPE_MAX_TIME) {
     if (dy < 0) loadIndex(currentIndex + 1); // swipe up -> next video
@@ -1070,7 +1169,7 @@ function dist(t0, t1) {
 }
 
 function onTouchStart(e) {
-  if (e.touches.length === 2) {
+  if (e.touches.length === 2 && !headOnly()) {
     pinching = true;
     dragging = false;
     pinchStartDist = dist(e.touches[0], e.touches[1]);
@@ -1262,9 +1361,228 @@ function setupPlaybackUI() {
   });
 }
 
+/* ---------- VR glasses view (split screen) ---------- */
+
+let vrMode = false;
+let vrSep = 50;   // distance between the two eye centres, % of screen width
+try { const s = parseFloat(localStorage.getItem('vrSep')); if (s >= 25 && s <= 75) vrSep = s; } catch (e) {}
+
+function setVrSep(v) {
+  vrSep = Math.max(25, Math.min(75, v));
+  document.getElementById('vrSep').value = vrSep;
+  document.getElementById('vrSepVal').textContent = Math.round(vrSep) + '%';
+  try { localStorage.setItem('vrSep', vrSep); } catch (e) {}
+}
+
+async function setVrMode(on) {
+  vrMode = on;
+  viewer.classList.toggle('vr', on);
+  document.getElementById('vrToggle').classList.toggle('active', on);
+  showControls();
+  if (!on) closeGaze();
+  else if (ctlMode !== 'touch') { ensureSensor(); flashBadge('Look down to open the menu'); }
+  if (on) {
+    try { if (!document.fullscreenElement) await viewer.requestFullscreen(); } catch (e) {}
+    try { await screen.orientation.lock('landscape'); } catch (e) {}
+    if (!vrMode) { try { screen.orientation.unlock(); } catch (e) {} }
+  } else {
+    try { screen.orientation.unlock(); } catch (e) {}
+  }
+}
+
+/* ---------- Head (gaze) control ---------- */
+
+let ctlMode = 'both';   // 'touch' | 'head' | 'both'
+try { const m = localStorage.getItem('vrCtl'); if (['touch','head','both'].includes(m)) ctlMode = m; } catch (e) {}
+function headOnly() { return vrMode && ctlMode === 'head'; }
+
+function ensureSensor() {
+  if (!deviceOrientationActive) { document.getElementById('gyroGate').classList.add('show'); return; }
+  lookMode = 'gyro'; updateModeButtons();
+}
+function setCtlMode(m) {
+  ctlMode = m;
+  try { localStorage.setItem('vrCtl', m); } catch (e) {}
+  document.querySelectorAll('#vrCtl button').forEach(b => b.classList.toggle('on', b.dataset.ctl === m));
+  if (m === 'touch') closeGaze();
+  else if (vrMode) { ensureSensor(); flashBadge('Look down to open the menu'); }
+}
+
+const GZ_DWELL = 1300;   // ms of staring to click
+const GZ_GAIN = 9;       // cursor pixels per degree of head movement
+const gz = { open: false, armed: true, downSince: 0, yaw0: 0, pitch0: 0, x: 0, y: 0,
+             hot: null, since: 0, done: false, barX: 0, idle: 0, page: '' };
+let gzEyes = [];
+
+const ic = d => '<svg viewBox="0 0 24 24">' + d + '</svg>';
+const GZ_ICONS = {
+  recenter: ic('<circle cx="12" cy="12" r="9" stroke-dasharray="11 3.1"/><circle cx="12" cy="12" r="3"/>'),
+  play: ic('<path d="M8 5v14l11-7z" style="fill:#fff"/>'),
+  pause: ic('<path d="M8 5v14M16 5v14" style="stroke-width:3.5"/>'),
+  lens: ic('<circle cx="8.5" cy="12" r="6"/><circle cx="15.5" cy="12" r="6"/>'),
+  move: ic('<path d="M12 3v6M12 15v6M3 12h6M15 12h6M9.5 5.5 12 3l2.500 2.500M9.500 18.500 12 21l2.500-2.500M5.500 9.500 3 12l2.500 2.500M18.500 9.500 21 12l-2.500 2.500"/>'),
+  settings: ic('<path d="M3 6h11M18 6h3M16 3v6M3 12h3M10 12h11M8 9v6M3 18h9M16 18h5M14 15v6"/>'),
+  zoom: ic('<circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/>'),
+  close: ic('<path d="m6 6 12 12M18 6 6 18"/>')
+};
+function gzBtn(act, x, y, label) {
+  return '<div class="gz" data-act="' + act + '" style="left:' + x + 'px;top:' + y + 'px">' + label + '</div>';
+}
+function gzMarkup() {
+  const I = GZ_ICONS;
+  return '<div class="gaze-menu"><div class="gz-bg"></div>'
+    + gzBtn('recenter', -62, -100, I.recenter) + gzBtn('play', 0, -100, I.pause) + gzBtn('lens', 62, -100, I.lens)
+    + '<span class="gz-time gz-cur" style="left:-160px"></span><span class="gz-time gz-dur" style="left:116px"></span>'
+    + '<div class="gz-bar" data-act="seek"><div class="gz-knob"></div></div>'
+    + gzBtn('p:move', -100, 55, I.move) + gzBtn('p:settings', 0, 55, I.settings) + gzBtn('p:zoom', 100, 55, I.zoom)
+    + gzBtn('close', 0, 122, I.close)
+    + '<div class="gz-page" data-page="lens">' + gzBtn('sep-', -110, 122, '&gt;&lt;') + gzBtn('sep+', 110, 122, '&lt;&gt;') + '</div>'
+    + '<div class="gz-page" data-page="move">' + gzBtn('left', -135, 122, '←') + gzBtn('up', -75, 122, '↑') + gzBtn('down', 75, 122, '↓') + gzBtn('right', 135, 122, '→') + '</div>'
+    + '<div class="gz-page" data-page="zoom">' + gzBtn('zoom-', -110, 122, '−') + gzBtn('zoom+', 110, 122, '+') + '</div>'
+    + '<div class="gz-page" data-page="settings">'
+      + gzBtn('prev', -205, -90, '⏮') + gzBtn('back', -205, -30, '−10') + gzBtn('mute', -205, 30, '🔊') + gzBtn('proj', -205, 90, '🌐')
+      + gzBtn('next', 205, -90, '⏭') + gzBtn('fwd', 205, -30, '+10') + gzBtn('fov', 205, 30, '180<br>360') + gzBtn('exit', 205, 90, 'Exit') + '</div>'
+    + '<div class="gz-cursor"><div class="gz-ring"></div><svg viewBox="0 0 24 24"><path d="M3 2l18 9-9 2-4 9z" fill="#fff" stroke="#000" stroke-width="1"/></svg></div>'
+    + '</div>';
+}
+
+const GZ_REPEAT = new Set(['sep-','sep+','left','up','down','right','zoom-','zoom+','back','fwd']);
+function headAngles() {
+  const { x, y, z, w } = camQuat;
+  const fx = -2*(x*z + w*y), fy = -2*(y*z - w*x), fz = -(1 - 2*(x*x + y*y));
+  return { yaw: Math.atan2(-fx, -fz) / DEG2RAD, pitch: Math.asin(Math.max(-1, Math.min(1, fy))) / DEG2RAD };
+}
+function openGaze(h) {
+  Object.assign(gz, { open: true, armed: false, yaw0: h.yaw, pitch0: -10, hot: null, done: false, idle: performance.now(), page: '' });
+  clearTimeout(uiHideTimer); viewer.classList.add('controls-hidden');
+  if (navigator.vibrate) navigator.vibrate(20);
+}
+function closeGaze() {
+  gz.open = false; gz.hot = null; gz.downSince = 0;
+  gzEyes.forEach(e => e.classList.remove('show'));
+}
+function gzMove(dx, dy) {
+  if (lookMode === 'gyro') { gyroYaw += dx; gyroPitch += dy; }
+  else { lon -= dx; lat += dy; planetTilt = Math.max(0, Math.min(170, planetTilt + dy)); }
+}
+function gzRun(act) {
+  const click = id => document.getElementById(id).click();
+  if (act.startsWith('p:')) { gz.page = gz.page === act.slice(2) ? '' : act.slice(2); return; }
+  switch (act) {
+    case 'recenter':
+      if (lookMode === 'gyro') { gyroYaw = -headAngles().yaw; gyroPitch = 0; } else { lon = 0; lat = 0; planetTilt = 90; }
+      break;
+    case 'play': togglePlay(); break;
+    case 'lens': gz.page = gz.page === 'lens' ? '' : 'lens'; break;
+    case 'seek': if (video.duration) video.currentTime = gz.seekPct * video.duration; break;
+    case 'close': closeGaze(); break;
+    case 'sep-': setVrSep(vrSep - 1); break;
+    case 'sep+': setVrSep(vrSep + 1); break;
+    case 'left': gzMove(15, 0); break;
+    case 'right': gzMove(-15, 0); break;
+    case 'up': gzMove(0, 10); break;
+    case 'down': gzMove(0, -10); break;
+    case 'zoom-': fov = Math.min(MAX_FOV, fov * 1.15); break;
+    case 'zoom+': fov = Math.max(MIN_FOV, fov / 1.15); break;
+    case 'prev': click('prevBtn'); break;
+    case 'next': click('nextBtn'); break;
+    case 'back': click('backBtn'); break;
+    case 'fwd': click('fwdBtn'); break;
+    case 'mute': click('muteToggle'); break;
+    case 'proj': click('projToggle'); break;
+    case 'fov': click('fovToggle'); break;
+    case 'exit':
+      setVrMode(false);
+      if (document.fullscreenElement) document.exitFullscreen();
+      break;
+  }
+}
+function gzFmt(t) {
+  if (!isFinite(t)) t = 0;
+  return Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
+}
+function updateGaze() {
+  if (!vrMode || ctlMode === 'touch' || !deviceOrientationActive) { if (gz.open) closeGaze(); return; }
+  const now = performance.now(), h = headAngles();
+  if (!gz.open) {
+    if (h.pitch > -25) gz.armed = true;
+    if (gz.armed && h.pitch < -40) {
+      if (!gz.downSince) gz.downSince = now;
+      else if (now - gz.downSince > 800) openGaze(h);
+    } else gz.downSince = 0;
+    if (!gz.open) return;
+  }
+  let dyaw = ((h.yaw - gz.yaw0 + 540) % 360) - 180;
+  gz.x = Math.max(-240, Math.min(240, -dyaw * GZ_GAIN));
+  gz.y = Math.max(-190, Math.min(210, -(h.pitch - gz.pitch0) * GZ_GAIN));
+
+  const W = window.innerWidth, H = window.innerHeight;
+  const scale = Math.min(1, (W / 2) / 470, H / 340);
+  gzEyes.forEach((e, i) => {
+    e.classList.add('show');
+    const m = e.firstElementChild;
+    m.style.left = (W / 2 + (i ? 1 : -1) * W * vrSep / 200 - i * W / 2) + 'px';
+    m.style.transform = 'scale(' + scale + ')';
+    m.querySelector('.gz-cursor').style.transform = 'translate(' + gz.x + 'px,' + gz.y + 'px)';
+    m.querySelectorAll('.gz-page').forEach(p => p.classList.toggle('show', p.dataset.page === gz.page));
+    m.querySelector('.gz-cur').textContent = gzFmt(video.currentTime);
+    m.querySelector('.gz-dur').textContent = gzFmt(video.duration);
+    m.querySelector('.gz-knob').style.left = (video.duration ? 100 * video.currentTime / video.duration : 0) + '%';
+    const pb = m.querySelector('[data-act="play"]'), want = video.paused ? 'play' : 'pause';
+    if (pb.dataset.icon !== want) { pb.dataset.icon = want; pb.innerHTML = GZ_ICONS[want]; }
+  });
+
+  // hit test in menu coordinates
+  let hit = null;
+  if (Math.abs(gz.x) < 112 && Math.abs(gz.y) < 18) hit = 'seek';
+  else {
+    for (const b of gzEyes[0].querySelectorAll('.gz[data-act]')) {
+      const pg = b.closest('.gz-page');
+      if (pg && pg.dataset.page !== gz.page) continue;
+      if (Math.hypot(gz.x - parseFloat(b.style.left), gz.y - parseFloat(b.style.top)) < 28) { hit = b.dataset.act; break; }
+    }
+  }
+  if (hit !== gz.hot || (hit === 'seek' && Math.abs(gz.x - gz.barX) > 14)) {
+    gz.hot = hit; gz.since = now; gz.done = false; gz.barX = gz.x;
+  }
+  const inside = Math.abs(gz.x) < (gz.page === 'settings' ? 235 : 175) && gz.y > -150 && gz.y < 160;
+  if (inside) gz.idle = now;
+  else if (now - gz.idle > 6000) { closeGaze(); return; }
+
+  let p = 0;
+  if (hit && !gz.done) {
+    p = Math.min(1, (now - gz.since) / GZ_DWELL);
+    if (p >= 1) {
+      p = 0;
+      if (GZ_REPEAT.has(hit)) gz.since = now; else gz.done = true;
+      gz.seekPct = Math.max(0, Math.min(1, (gz.x + 110) / 220));
+      if (navigator.vibrate) navigator.vibrate(15);
+      gzRun(hit);
+    }
+  }
+  gzEyes.forEach(e => {
+    e.querySelector('.gz-ring').style.setProperty('--p', p);
+    e.querySelectorAll('.gz[data-act]').forEach(b => b.classList.toggle('hot', b.dataset.act === hit));
+  });
+}
+
+function setupVr() {
+  gzEyes = [...document.querySelectorAll('.gaze-eye')];
+  gzEyes.forEach(e => e.innerHTML = gzMarkup());
+  document.querySelectorAll('#vrCtl button').forEach(b => b.addEventListener('click', () => { setCtlMode(b.dataset.ctl); showControls(); }));
+  setCtlMode(ctlMode);
+  setVrSep(vrSep);
+  document.getElementById('vrToggle').addEventListener('click', () => setVrMode(!vrMode));
+  const slider = document.getElementById('vrSep');
+  slider.addEventListener('input', () => { setVrSep(parseFloat(slider.value)); showControls(); });
+  document.getElementById('vrSepMinus').addEventListener('click', () => { setVrSep(vrSep - 1); showControls(); });
+  document.getElementById('vrSepPlus').addEventListener('click', () => { setVrSep(vrSep + 1); showControls(); });
+}
+
 /* ---------- Top nav: mode / 180-360 / fullscreen / mute ---------- */
 
 function setupTopNav() {
+  setupVr();
   document.getElementById('projToggle').addEventListener('click', () => {
     setProjectionMode(projectionMode === 'sphere' ? 'planet' : 'sphere');
   });
