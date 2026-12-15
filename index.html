@@ -273,6 +273,21 @@
     mask: radial-gradient(transparent 17px, #000 18px);
   }
 
+  .gz-dot-eye {
+    position: absolute; top: 0; bottom: 0; width: 50%; overflow: hidden;
+    z-index: 4; pointer-events: none; display: none;
+  }
+  .gz-dot-eye.show { display: block; }
+  .gz-dot, .gz-aim { position: absolute; top: 50%; width: 0; height: 0; }
+  .gz-dot i {
+    position: absolute; left: -17px; top: -17px; width: 34px; height: 34px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(20,20,32,0.4); opacity: 0.35; transition: opacity 0.25s;
+  }
+  .gz-dot.hot i { opacity: 0.95; }
+  .gz-dot svg { width: 18px; height: 18px; fill: #fff; }
+  .gz-aim svg { position: absolute; left: -3px; top: -2px; width: 20px; height: 20px; opacity: 0.45; }
+
   :fullscreen { background: #000; }
 </style>
 </head>
@@ -345,6 +360,9 @@
 
   <div class="gaze-eye" style="left:0"></div>
   <div class="gaze-eye" style="left:50%"></div>
+
+  <div class="gz-dot-eye" style="left:0"><div class="gz-dot"><div class="gz-ring"></div><i><svg viewBox="0 0 24 24"><path d="M3 3h4v4H3zm7 0h4v4h-4zm7 0h4v4h-4zM3 10h4v4H3zm7 0h4v4h-4zm7 0h4v4h-4zM3 17h4v4H3zm7 0h4v4h-4zm7 0h4v4h-4z"/></svg></i></div><div class="gz-aim"><svg viewBox="0 0 24 24"><path d="M3 2l18 9-9 2-4 9z" fill="#fff"/></svg></div></div>
+  <div class="gz-dot-eye" style="left:50%"><div class="gz-dot"><div class="gz-ring"></div><i><svg viewBox="0 0 24 24"><path d="M3 3h4v4H3zm7 0h4v4h-4zm7 0h4v4h-4zM3 10h4v4H3zm7 0h4v4h-4zm7 0h4v4h-4zM3 17h4v4H3zm7 0h4v4h-4zm7 0h4v4h-4z"/></svg></i></div><div class="gz-aim"><svg viewBox="0 0 24 24"><path d="M3 2l18 9-9 2-4 9z" fill="#fff"/></svg></div></div>
 
   <div class="bottom-controls">
     <div class="progress-bar" id="progressBar">
@@ -1380,7 +1398,7 @@ async function setVrMode(on) {
   document.getElementById('vrToggle').classList.toggle('active', on);
   showControls();
   if (!on) closeGaze();
-  else if (ctlMode !== 'touch') { ensureSensor(); flashBadge('Look down to open the menu'); }
+  else if (ctlMode !== 'touch') { ensureSensor(); flashBadge('Stare at the small button to open the menu'); }
   if (on) {
     try { if (!document.fullscreenElement) await viewer.requestFullscreen(); } catch (e) {}
     try { await screen.orientation.lock('landscape'); } catch (e) {}
@@ -1405,12 +1423,12 @@ function setCtlMode(m) {
   try { localStorage.setItem('vrCtl', m); } catch (e) {}
   document.querySelectorAll('#vrCtl button').forEach(b => b.classList.toggle('on', b.dataset.ctl === m));
   if (m === 'touch') closeGaze();
-  else if (vrMode) { ensureSensor(); flashBadge('Look down to open the menu'); }
+  else if (vrMode) { ensureSensor(); flashBadge('Stare at the small button to open the menu'); }
 }
 
 const GZ_DWELL = 1300;   // ms of staring to click
 const GZ_GAIN = 9;       // cursor pixels per degree of head movement
-const gz = { open: false, armed: true, downSince: 0, yaw0: 0, pitch0: 0, x: 0, y: 0,
+const gz = { open: false, anchor: null, dotSince: 0, farSince: 0, yaw0: 0, pitch0: 0, x: 0, y: 0,
              hot: null, since: 0, done: false, barX: 0, idle: 0, page: '' };
 let gzEyes = [];
 
@@ -1453,13 +1471,47 @@ function headAngles() {
   return { yaw: Math.atan2(-fx, -fz) / DEG2RAD, pitch: Math.asin(Math.max(-1, Math.min(1, fy))) / DEG2RAD };
 }
 function openGaze(h) {
-  Object.assign(gz, { open: true, armed: false, yaw0: h.yaw, pitch0: -10, hot: null, done: false, idle: performance.now(), page: '' });
+  hideDot();
+  Object.assign(gz, { open: true, yaw0: h.yaw, pitch0: h.pitch + 22 / GZ_GAIN, hot: null, done: false, idle: performance.now(), page: '' });
   clearTimeout(uiHideTimer); viewer.classList.add('controls-hidden');
   if (navigator.vibrate) navigator.vibrate(20);
 }
 function closeGaze() {
-  gz.open = false; gz.hot = null; gz.downSince = 0;
+  gz.open = false; gz.hot = null; gz.anchor = null; gz.dotSince = 0; gz.farSince = 0;
+  hideDot();
   gzEyes.forEach(e => e.classList.remove('show'));
+}
+function hideDot() {
+  document.querySelectorAll('.gz-dot-eye').forEach(e => e.classList.remove('show'));
+}
+// small faded button, fixed in the room beside the video: stare at it to open the menu
+function updateDot(h, now) {
+  const place = () => ({ yaw: h.yaw + 24, pitch: Math.max(-55, Math.min(55, h.pitch - 12)) });
+  if (!gz.anchor) gz.anchor = place();
+  const dyaw = ((gz.anchor.yaw - h.yaw + 540) % 360) - 180, dp = gz.anchor.pitch - h.pitch;
+  if (Math.abs(dyaw) > 60 || Math.abs(dp) > 40) {      // lost it for a while: bring it back into view
+    if (!gz.farSince) gz.farSince = now;
+    else if (now - gz.farSince > 2000) { gz.anchor = place(); gz.farSince = 0; }
+  } else gz.farSince = 0;
+
+  const W = window.innerWidth, k = window.innerHeight / 90;
+  const x = -dyaw * k, y = -dp * k, hot = Math.hypot(dyaw, dp) < 6;
+  let p = 0;
+  if (hot) {
+    if (!gz.dotSince) gz.dotSince = now;
+    p = Math.min(1, (now - gz.dotSince) / GZ_DWELL);
+    if (p >= 1) { openGaze(h); return; }
+  } else gz.dotSince = 0;
+  document.querySelectorAll('.gz-dot-eye').forEach((e, i) => {
+    e.classList.add('show');
+    const c = W / 2 + (i ? 1 : -1) * W * vrSep / 200 - i * W / 2;
+    const d = e.querySelector('.gz-dot');
+    d.style.left = c + 'px';
+    d.style.transform = 'translate(' + x + 'px,' + y + 'px)';
+    d.classList.toggle('hot', hot);
+    d.querySelector('.gz-ring').style.setProperty('--p', p);
+    e.querySelector('.gz-aim').style.left = c + 'px';
+  });
 }
 function gzMove(dx, dy) {
   if (lookMode === 'gyro') { gyroYaw += dx; gyroPitch += dy; }
@@ -1502,16 +1554,9 @@ function gzFmt(t) {
   return Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
 }
 function updateGaze() {
-  if (!vrMode || ctlMode === 'touch' || !deviceOrientationActive) { if (gz.open) closeGaze(); return; }
+  if (!vrMode || ctlMode === 'touch' || !deviceOrientationActive) { if (gz.open || gz.anchor) closeGaze(); return; }
   const now = performance.now(), h = headAngles();
-  if (!gz.open) {
-    if (h.pitch > -25) gz.armed = true;
-    if (gz.armed && h.pitch < -40) {
-      if (!gz.downSince) gz.downSince = now;
-      else if (now - gz.downSince > 800) openGaze(h);
-    } else gz.downSince = 0;
-    if (!gz.open) return;
-  }
+  if (!gz.open) { updateDot(h, now); return; }
   let dyaw = ((h.yaw - gz.yaw0 + 540) % 360) - 180;
   gz.x = Math.max(-240, Math.min(240, -dyaw * GZ_GAIN));
   gz.y = Math.max(-190, Math.min(210, -(h.pitch - gz.pitch0) * GZ_GAIN));
