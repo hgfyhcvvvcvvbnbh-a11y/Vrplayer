@@ -321,7 +321,7 @@
     <div class="nav-title" id="videoTitle">VR Player</div>
     <div class="nav-icons">
       <div class="nav-icon" id="vrToggle" title="VR glasses view">🥽</div>
-      <div class="nav-icon" id="projToggle" title="Sphere / Tiny world">🌐</div>
+      <div class="nav-icon" id="projToggle" title="Sphere / POV / Tiny world">🌐</div>
       <div class="nav-icon" id="modeToggle" title="Motion sensor on/off">🧭</div>
       <div class="nav-icon" id="touchToggle" title="Finger drag on/off">👆</div>
       <div class="nav-icon" id="fovToggle" title="180 / 360">360</div>
@@ -732,11 +732,22 @@ function buildSphere() {
   const phiLength = is180 ? Math.PI : Math.PI * 2;
   const phiStart = is180 ? -Math.PI / 2 : 0; // centers a 180 video in front of the starting view
   const positions = [], uvs = [];
+  const pov = projectionMode === 'pov';
+  // POV: curved screen centred on +x, sized from the video's own shape
+  const aspect = (video.videoWidth * uvScale[0] / video.videoHeight) || 16 / 9;
+  const span = Math.min(120 * DEG2RAD, 2.383 * aspect);
+  const screenH = 500 * span / aspect;
   for (let iy = 0; iy <= heightSegments; iy++) {
     const v = iy / heightSegments;
     const theta = v * Math.PI;
     for (let ix = 0; ix <= widthSegments; ix++) {
       const u = ix / widthSegments;
+      if (pov) {
+        const a = (u - 0.5) * span;
+        positions.push(500 * Math.cos(a), screenH * (0.5 - v), 500 * Math.sin(a));
+        uvs.push(u, 1 - v);
+        continue;
+      }
       const phi = phiStart + u * phiLength;
       positions.push(
         500 * Math.cos(phi) * Math.sin(theta),
@@ -768,6 +779,15 @@ function buildSphere() {
 function rebuildGeometry() {
   buildSphere();
 }
+
+function recenterView() {
+  lon = 0; lat = 0; gyroPitch = 0;
+  // the POV screen sits on +x, which is -90 deg of camera yaw
+  gyroYaw = (projectionMode === 'pov' ? -90 : 0) - (deviceOrientationActive ? headAngles().yaw : 0);
+}
+video.addEventListener('loadedmetadata', () => {
+  if (gl && projectionMode === 'pov') { rebuildGeometry(); recenterView(); }
+});
 
 function uploadVideoFrame() {
   if (video.readyState < video.HAVE_CURRENT_DATA || !video.videoWidth) return;
@@ -1522,7 +1542,7 @@ function gzRun(act) {
   if (act.startsWith('p:')) { gz.page = gz.page === act.slice(2) ? '' : act.slice(2); return; }
   switch (act) {
     case 'recenter':
-      if (lookMode === 'gyro') { gyroYaw = -headAngles().yaw; gyroPitch = 0; } else { lon = 0; lat = 0; planetTilt = 90; }
+      recenterView(); planetTilt = 90;
       break;
     case 'play': togglePlay(); break;
     case 'lens': gz.page = gz.page === 'lens' ? '' : 'lens'; break;
@@ -1629,7 +1649,7 @@ function setupVr() {
 function setupTopNav() {
   setupVr();
   document.getElementById('projToggle').addEventListener('click', () => {
-    setProjectionMode(projectionMode === 'sphere' ? 'planet' : 'sphere');
+    setProjectionMode({ sphere: 'pov', pov: 'planet', planet: 'sphere' }[projectionMode]);
   });
 
   // Sensor ON/OFF
@@ -1640,6 +1660,7 @@ function setupTopNav() {
     } else if (deviceOrientationActive) {
       lookMode = 'gyro';           // sensor ON
       gyroYaw = 0; gyroPitch = 0;
+      if (projectionMode === 'pov') recenterView();
     } else {
       document.getElementById('gyroGate').classList.add('show');
     }
@@ -1690,11 +1711,13 @@ function setProjectionMode(mode) {
     fov = prePlanetFov;
     lon = 0; lat = 0;
   }
+  const wasPov = projectionMode === 'pov';
   projectionMode = mode;
   rebuildGeometry();
+  if (mode === 'pov' || wasPov) { recenterView(); if (mode !== 'pov') gyroYaw = 0; }
 
-  const icons = { sphere: '🌐', planet: '🪐' };
-  const names = { sphere: 'Sphere 360', planet: 'Tiny world' };
+  const icons = { sphere: '🌐', pov: '🎬', planet: '🪐' };
+  const names = { sphere: 'Sphere 360', pov: 'POV screen', planet: 'Tiny world' };
   const projBtn = document.getElementById('projToggle');
   projBtn.textContent = icons[mode];
   projBtn.title = names[mode];
